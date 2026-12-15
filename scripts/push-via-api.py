@@ -58,7 +58,14 @@ def git(*args: str, binary: bool = False, strip: bool = True):
 
 
 def read_token() -> str:
-    """从 ~/.git-credentials 取 github.com 的 token。"""
+    """优先用 GH_TOKEN / GITHUB_TOKEN 环境变量，其次 ~/.git-credentials。
+
+    这台机器没有 ~/.git-credentials（token 存在 DSH 的凭据文件里），
+    所以环境变量才是主路径。"""
+    for key in ("GH_TOKEN", "GITHUB_TOKEN"):
+        value = (os.environ.get(key) or "").strip()
+        if value:
+            return value
     path = os.path.expanduser("~/.git-credentials")
     if not os.path.exists(path):
         die(f"找不到 {path}")

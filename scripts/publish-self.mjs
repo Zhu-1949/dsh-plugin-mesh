@@ -51,6 +51,9 @@ function sh(cmd, args, opts = {}) {
     encoding: "utf8",
     stdio: opts.stdio || ["ignore", "pipe", "pipe"],
     env: opts.env || process.env,
+    // 网络调用必须带超时：git push 到 github.com 会挂在 TCP 层不返回，
+    // 一次抖动就能把 `npm run release:self` 钉死在那儿。
+    ...(opts.timeout ? { timeout: opts.timeout } : {}),
   });
 }
 
@@ -149,7 +152,7 @@ try {
       let lastErr = null;
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         try {
-          sh("git", ["-c", "http.version=HTTP/1.1", "push", remote, ref, "--force"], { env: gitEnv });
+          sh("git", ["-c", "http.version=HTTP/1.1", "push", remote, ref, "--force"], { env: gitEnv, timeout: 45000 });
           return;
         } catch (err) {
           lastErr = err;
@@ -160,8 +163,19 @@ try {
       }
       throw lastErr;
     };
-    push("main");
-    push(TAG);
+    try {
+      push("main");
+      push(TAG);
+    } catch (err) {
+      // git-over-https 到 github.com 在这台机器/这个网络经常被重置（Connection reset /
+      // HTTP2 framing layer），而 api.github.com 稳定。两个 API 脚本都按「精确复刻」
+      // 校验 SHA，所以远端拿到的就是同一个提交与同一个 tag，历史不会分裂。
+      const why = String((err && err.stderr) || (err && err.message) || "").trim().replace(/\s+/g, " ");
+      console.log("  （git push 连续失败，改走 GitHub API 推送）");
+      console.log("    原因：" + why.slice(0, 140));
+      sh("python3", ["scripts/push-via-api.py"], { env: gitEnv });
+      sh("python3", ["scripts/push-tag-via-api.py", TAG], { env: gitEnv });
+    }
     console.log("✓ 已推送 main 与 " + TAG);
   } else {
     console.log("（--skip-push：只写清单与本地打包，不碰网络）");
