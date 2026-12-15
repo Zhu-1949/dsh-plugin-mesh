@@ -143,13 +143,25 @@ try {
     } catch {}
     sh("git", ["tag", "-a", TAG, "-m", "mesh " + VERSION], { env: gitEnv });
     const remote = "https://x-access-token:" + token + "@github.com/" + REPO + ".git";
-    sh("git", ["push", remote, "main", "--force"], { env: gitEnv });
-    try {
-      sh("git", ["push", remote, TAG, "--force"], { env: gitEnv });
-    } catch (err) {
-      const why = String((err && err.stderr) || "").trim().slice(0, 200);
-      fail("tag 推送失败：" + why);
-    }
+    // 强制 HTTP/1.1 并重试：这里的网络到 github.com 经常在 HTTP/2 分帧层被重置
+    // （"Error in the HTTP2 framing layer"），git 本身不会重试，一次抖动就中断发布。
+    const push = (ref) => {
+      let lastErr = null;
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        try {
+          sh("git", ["-c", "http.version=HTTP/1.1", "push", remote, ref, "--force"], { env: gitEnv });
+          return;
+        } catch (err) {
+          lastErr = err;
+          const why = String((err && err.stderr) || (err && err.message) || "").trim().replace(/\s+/g, " ");
+          console.log("  （推送 " + ref + " 第 " + attempt + " 次失败：" + why.slice(0, 140) + "）");
+          if (attempt < 3) sh("sleep", ["2"]);
+        }
+      }
+      throw lastErr;
+    };
+    push("main");
+    push(TAG);
     console.log("✓ 已推送 main 与 " + TAG);
   } else {
     console.log("（--skip-push：只写清单与本地打包，不碰网络）");
