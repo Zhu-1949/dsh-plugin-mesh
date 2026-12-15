@@ -164,6 +164,9 @@ try {
       throw lastErr;
     };
     try {
+      // 这台机器到 github.com 的 git 通道时通时断；MESH_PUSH_VIA_API=1 直接走 API，
+      // 省掉 3 次 45 秒的超时等待（发布流程本身完全一样）。
+      if (process.env.MESH_PUSH_VIA_API === "1") throw new Error("MESH_PUSH_VIA_API=1：跳过 git push");
       push("main");
       push(TAG);
     } catch (err) {
@@ -187,7 +190,7 @@ try {
     process.exit(0);
   }
   step("发布 release " + TAG);
-  const api = async (path, init = {}) => {
+  const api = async (path, init = {}, opt = {}) => {
     const res = await fetch(API + path, {
       ...init,
       headers: {
@@ -199,7 +202,12 @@ try {
       },
     });
     const text = await res.text();
-    if (!res.ok) fail("GitHub API " + path + " → HTTP " + res.status + " " + String(text).slice(0, 300));
+    if (!res.ok) {
+      // 404 常常是「这个 tag 还没有 release」这种正常分支，不能在这里直接退出：
+      // fail() 是 process.exit，外面再 try/catch 也接不住。
+      if (opt.allow404 && res.status === 404) return null;
+      fail("GitHub API " + path + " → HTTP " + res.status + " " + String(text).slice(0, 300));
+    }
     try {
       return text ? JSON.parse(text) : null;
     } catch {
@@ -230,11 +238,10 @@ try {
     "",
     "tsnet sidecar 二进制（`dsh-mesh-tsnet-*`）依旧从上游 release 下载，本版没有改这条路径。",
   ].join("\n");
-  let release = null;
-  try {
-    release = await api("/repos/" + REPO + "/releases/tags/" + TAG);
+  let release = await api("/repos/" + REPO + "/releases/tags/" + TAG, {}, { allow404: true });
+  if (release) {
     console.log("  （该 tag 已有 release，复用 id=" + release.id + "）");
-  } catch {
+  } else {
     release = await api("/repos/" + REPO + "/releases", {
       method: "POST",
       headers: { "content-type": "application/json" },

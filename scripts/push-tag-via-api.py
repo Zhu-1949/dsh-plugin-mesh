@@ -93,7 +93,7 @@ def main() -> int:
 
     token = read_token()
 
-    def call(method: str, path: str, body=None):
+    def call(method: str, path: str, body=None, soft: bool = False):
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(f"{API}{path}", data=data, method=method)
         req.add_header("Authorization", f"Bearer {token}")
@@ -109,7 +109,10 @@ def main() -> int:
             with urllib.request.urlopen(req, timeout=30) as res:
                 return json.loads(res.read().decode() or "{}")
         except urllib.error.HTTPError as err:
-            die(f"{method} {path} → HTTP {err.code} {err.read().decode()[:300]}")
+            detail = err.read().decode()[:300]
+            if soft:
+                return None
+            die(f"{method} {path} → HTTP {err.code} {detail}")
 
     created = call("POST", f"/repos/{args.repo}/git/tags", payload)
     if not args.dry_run and created.get("sha") != tag_sha:
@@ -118,8 +121,10 @@ def main() -> int:
     print("tag 对象复刻一致 ✓")
 
     ref = f"refs/tags/{args.tag}"
-    created_ref = call("POST", f"/repos/{args.repo}/git/refs", {"ref": ref, "sha": tag_sha})
-    if not args.dry_run and not created_ref:
+    # 远端可能已经有同名 tag（重发同一版本时会这样）：POST 会 422，此时改用 PATCH 强推。
+    created_ref = call("POST", f"/repos/{args.repo}/git/refs", {"ref": ref, "sha": tag_sha}, soft=True)
+    if created_ref is None:
+        print("  （远端已有同名 tag，改写指向）")
         call("PATCH", f"/repos/{args.repo}/git/refs/tags/{args.tag}", {"sha": tag_sha, "force": True})
     print(f"✓ 已推送 {ref}")
     return 0

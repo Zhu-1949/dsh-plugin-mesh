@@ -207,6 +207,13 @@ The script refuses to publish when `package.json` and the `VERSION` constant in
 is what `extractTarball(..., { stripComponents: 1 })` expects. Never bump the version
 by hand in only one place; the two must agree or the update check reports a drift.
 
+On this machine `git push` to github.com is frequently reset (`Connection reset` /
+`Error in the HTTP2 framing layer`) while `api.github.com` stays reachable, so the
+script falls back to the REST API: `scripts/push-via-api.py` replays the branch
+commits and `scripts/push-tag-via-api.py` replays the annotated tag. Both rebuild the
+objects and **assert the SHA matches the local one**, so the remote history can never
+fork from the local one; both take the token from `GH_TOKEN`/`GITHUB_TOKEN`.
+
 Upstream keeps its own npm pipeline; the old `scripts/release-plugin.sh` and
 `scripts/release-plan.mjs` still describe it but are not the path used here.
 
