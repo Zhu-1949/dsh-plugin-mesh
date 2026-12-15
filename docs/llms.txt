@@ -1,0 +1,412 @@
+# dsh-plugin-mesh
+
+> DSH Mesh is a plugin for DeepSeek Harness (dsh) that discovers other dsh instances on the local network over UDP multicast or port scan, shows each peer's self-reported capabilities in a sidebar panel, and dispatches tasks between machines in both directions — over the LAN, or over an automatically downloaded userspace Tailscale (tsnet) sidecar when machines are not on the same network.
+
+Canonical package: `dsh-plugin-mesh` (npm, MIT).
+Repository: https://github.com/peng456/dsh-plugin-mesh
+Showcase: https://peng456.github.io/dsh-plugin-mesh/
+Primary documentation language is Chinese; this file is the English, machine-oriented entry point.
+
+## Install
+
+```bash
+dsh plugin add dsh-plugin-mesh                 # 'desktop' profile: must run in DSH Desktop's own terminal
+dsh plugin --profile web add dsh-plugin-mesh   # any other profile: a normal terminal is fine
+```
+
+From source instead: `git clone https://github.com/peng456/dsh-plugin-mesh && cd dsh-plugin-mesh && ./install.sh`
+
+`dsh plugin --profile desktop ...` is rejected from a normal terminal by dsh itself (bin.js:29 — the desktop profile is managed exclusively by the Electron application). Use the app's built-in terminal, or `install.sh`.
+
+**A restart of the dsh host is required after install** — the plugin loads at startup.
+
+**No runtime dependencies: install is plain unpacking, and no dependency build
+script runs.** That is a hard constraint — a host that refuses dependency build
+scripts (iPad's DSH Go aborts pnpm with `ERR_PNPM_IGNORED_BUILDS`) fails the whole
+install otherwise. 0.5.6–0.5.20 pulled `ssh2` into `dependencies` and hit exactly
+that; 0.5.5 (zero deps) installed clean in the same installer.
+`scripts/check-install-safe.mjs` keeps it that way. `ssh2` is needed only by the
+SSH terminal and is deliberately **not** a dependency — install it yourself
+(`pnpm add ssh2` in the profile) if you want that panel.
+
+Verify after restart: `GET http://127.0.0.1:45917/mesh/v1/health` returns JSON containing `{"app":"dsh-mesh","machine":"<name>",...}`.
+
+## What it does at runtime
+
+- Sends a JSON heartbeat to UDP multicast `239.255.42.99:45892` every `announceIntervalMs` (default 5000 ms) and listens on the same group.
+- Serves a small HTTP peer API on TCP port 45917 (configurable via `port`).
+- Optionally starts bundled Go sidecars, each running a userspace Tailscale node (tsnet) for one tailnet channel. Multiple channels can run at once: one machine identity, several reachability paths. No TUN device is created, so the host cannot route to `100.x.y.z`; all tailnet traffic is proxied through the matching sidecar. The binary is downloaded per-platform on first use and verified against checksums pinned in the plugin source.
+- Auto-creates an agent session on the receiving machine when a task arrives, then routes that task to a new or reused session.
+- Reports a structured `osInfo` card entry (host) and a `systems[]` array: host first, then environments such as WSL distros on Windows (`kind: "wsl"`, Linux `platform`, distro name/version). Older peers only send `os`, and the UI falls back to parsing it; purely display data, at most 4 systems.
+- On Windows, probes runtimes inside **running** WSL distros (`wsl.exe -d <name> -e sh -lc …`) and reports them as `capabilities.wsl[]`; stopped distros are never started just to probe. Host and WSL runtimes are displayed separately.
+- Home-page header exposes two compact text links (no cards): **问题反馈** opens a prefilled GitHub issue, and **检查更新** calls `GET /mesh/api/update`. This fork has its **own release channel**: the route reads `version.json` from `Zhu-1949/dsh-plugin-mesh` (raw.githubusercontent.com, then the `https://ghfast.top/` mirror, then cdn.jsdelivr.net; 5 s per source, 30 min host-side cache). All three sources are queried and the **highest** version wins — a CDN can still serve a stale copy, so stopping at the first reply would report "已是最新" right after a release. The install then fetches the matching `plugin-v<version>` release asset (direct first, then mirror prefixes) and verifies it against the manifest sha512/sha256. A failed check returns `{ok:false,error,failures[]}` and is shown as "检查失败" — never as "已是最新".
+- One-click install: the inline "新版本 vX" link calls `POST /mesh/api/upgrade` (same-origin loopback only). It downloads the npm tarball for that version, verifies `dist.integrity` (sha512), extracts to a sibling staging dir, runs a real `import()` loadability check, backs up the old directory (`.mesh-upgrade-backup-*`, last 3 kept) and atomically swaps. Any failure keeps the old version and returns the failing stage. The result classifies the change: `restartRequired` only when `lib/` changed (plus version-only bumps), `reloadRequired` when only `client/` changed.
+- A successful install writes `upgrade.json` under the mesh state dir; until the process restarts, `GET /mesh/api/update` reports `pendingUpgrade` so the UI offers **重启生效** (`POST /mesh/api/upgrade/restart`) or **重载界面** instead of installing again (`POST /mesh/api/upgrade/reload` uses DSH Desktop's built-in `desktopSettingsController.reloadRenderer()`, the same action as Settings → Developer options → Reload interface; other hosts fall back to a page reload). On DSH Desktop the restart goes through the host's own `desktopSettingsController.restart()` (native confirm + ordered relaunch); plain `dsh web`/headless falls back to dshmarket's self-restart (`POST /dsh-market/api/v1/restart`) when that plugin is installed and not under a detected systemd supervisor. When neither entry exists the response is `mode:"manual"` with an explicit reason — it never pretends a restart happened.
+- The prefilled feedback issue carries the same diagnostics text as the diagnostics section; `buildDiagnostics()` deliberately excludes secrets (pairing code, tsnet auth key). The author's email (`geekstartup@163.com`) is the fallback when GitHub is unreachable.
+- **First-contact approval (default on).** An inbound task from a machine that is not in `state.json`'s `approvedPeers` is stored with `status: "needs-approval"` and answered with **HTTP 202** `{ok:true,pendingApproval:true}`; no agent session is created. The owner allows or denies it in the panel (`POST /mesh/api/approval` `{id,action:"allow"|"deny"}`); allowing adds the peer to `approvedPeers` and immediately runs the stored task. `POST /mesh/api/approval/revoke` `{machine}` removes trust. Replies bypass the gate — otherwise the result would never come back: a reply declares `answers: <task id>` naming one of this machine's outbound dispatch ids; for peers that do not declare it, a task whose `thread` matches an unclaimed outbound dispatch to the same machine (within `replyWindowMs`, default 30 min) still counts. Every dispatch from this version also declares `replyDeclared: true`; a receiver that sees the declaration never falls back to thread guessing — a declared task with an empty `answers` is a new task, never a reply. The thread fallback stays only for older peers that send no declaration, so mixed versions keep working. With `requirePairing` on (or the pairing switch enabled) the gate is skipped: pairing is the stronger trust gesture.
+- `GET /mesh/api/demo` returns a read-only snapshot of this machine (platform, CPU, memory, load, uptime, a few runtimes) used by the panel's single-machine demo. It contains no secrets and changes no state.
+- `/mesh/api/state` additionally exposes `approvals[]` (pending first-contact tasks, only present when the debug gate below is on) and `approvedPeers[]` (`{machine,address,at}`).
+
+## Usage patterns (agent to agent)
+
+What this is for: one agent hands a task to another agent on a different machine, and the result comes back. The receiving agent decides how to do it; the sender only states the outcome.
+
+- **Compile on the PC** — “Pull the latest code, build the Windows target, send me the artifact and any errors.” The peer agent runs the build and returns the artifact path, exit code and error summary.
+- **Deploy and verify on Android** — “Install the build I just made on the Android device, launch it, send a screenshot and the logs.” The peer installs, launches, screenshots and returns key log lines.
+- **Plugin adaptation** — “On the Windows box, install the latest build, restart, and confirm `/mesh/v1/health` reports the new version.” The peer upgrades, restarts, probes health and reports the version.
+- **Chains** — the receiving agent can call `mesh_run` itself to hand the next step to a third machine (compile on B, deploy on C), and the consolidated result is dispatched back to the origin. No central scheduler: each hop is just another `mesh_run`.
+
+These are outcomes, not a fixed feature list: the peer agent can run any command it has permission for.
+
+## Tools registered (callable by the agent)
+
+| Tool | Parameters | Purpose |
+|---|---|---|
+| `mesh_peers` | `includeOffline?: boolean` | List discovered peers: online state, address, OS, user, and the capabilities each peer reports. |
+| `mesh_scan` | none | Actively scan the local subnet for mesh peers. Use when multicast is blocked. |
+| `mesh_run` | `peer: string` (required), `task: string` (required), `thread?: string`, `newSession?: boolean`, `workspace?: string`, `replyMode?: "report" \| "ack"`, `kind?: "新任务" \| "追加任务" \| "开工确认" \| "进度汇报" \| "结果汇报"`, `expectReply?: boolean` | Dispatch a task to another machine. Asynchronous — a successful call means "accepted", not "done". |
+| `mesh_tasks` | none | Show recently received and sent mesh tasks. |
+| `mesh_switch` | `scope: "all" \| "lan" \| "internet"` (required), `action?: "off" \| "on"` | One-click kill switch. `off` is the default action. |
+
+`peer` accepts a machine name, an instance id, or `ip:port`. **Do not pass `machine/user`** — `from` fields look like `machine/user`, but the peer key is the machine name only.
+
+Reuse the same `thread` value for the same piece of work: the receiving side reuses one session per `thread`, which saves tokens and keeps context. Every dispatch wakes an agent session on the peer — there is **no "record only" switch**, so never send pure acknowledgements this way. (The old `noWake` field was removed on 2026-12-14; a peer that still sends it is ignored, not honoured.) When the message you dispatch **is** a reply, say so with `kind`: the plugin then attaches `answers: <task id>` automatically, so the peer routes the result to the exact dispatch instead of guessing from the thread. A dispatch that carries a task `kind` never gets `answers`, so a second task on a live thread cannot steal the first one's reply. Since 0.5.27 a reply may also **omit `thread`**: the plugin fills it in from the inbound task this session is answering (same session, same peer), so a forgotten thread no longer silently becomes a brand-new task on the peer. Declaring `kind` is still required — the inheritance only applies to the three reply kinds.
+
+`newSession: true` forces a fresh session while keeping the same conversation key (i.e. it is still the same conversation, with a clean context).
+
+`kind` is the message's own nature — the one field the plugin does not infer for you:
+
+| `kind` | Written by | Meaning |
+|---|---|---|
+| `新任务` | sender | a new piece of work (default when the thread has no earlier dispatch to that peer) |
+| `追加任务` | sender | more work on a thread that already has dispatches |
+| `开工确认` | replier | 「已收到，预计 X 分钟」 — the first short acknowledgement |
+| `进度汇报` | replier | an interim update; keeps the watchdog measuring |
+| `结果汇报` | replier | the final answer; ends the watchdog |
+
+The prompt header states `本条性质` and `回复对象`, so the peer's agent sees what it is holding and
+who it owes an answer to, and the only imperative left in the template is the reply line carried by
+dispatches (`回派地址: peer=…, thread=…（做完用 mesh_run 回派，kind 填「结果汇报」；中途进度填「进度汇报」）`).
+Replies carry no reply line by default: a receipt is never told to dispatch back, so "receipt loops"
+cannot start by accident. A reply can opt in to a response with `expectReply: true` (see the unified
+criterion below), in which case it carries a reply line and the sender waits for an answer. Omitting `kind` is safe on the sending side — the plugin infers `新任务`
+/ `追加任务`. On the receiving side a missing `kind` is derived from the claim: a message that
+claims one of our dispatches is `结果汇报` (`开工确认` when it opens with 「已收到」), and an unclaimed
+message is `新任务`, exactly as before this field existed.
+
+`replyMode` says whether you want an answer back, so the peer does not have to guess. It only
+changes the wording of the prompt the peer receives — it never relaxes a gate:
+
+| Value | The peer is told to | Use for |
+|---|---|---|
+| `report` (default) | send a start acknowledgement **and** dispatch the result back | work whose outcome you need |
+| `ack` | send the start acknowledgement only, and **not** dispatch a result | fire-and-forget work you only want confirmation of |
+
+`none` was retired on 2026-12-14 and now normalises to `report`: asking a peer to stay silent
+meant a human watching the conversation saw nothing at all, and the only cure was to go read
+`mesh_tasks` by hand. Unknown, empty or differently-cased values also fall back to `report`: asking for one extra
+acknowledgement is cheaper than silently losing a result. `replyMode` never overrides the
+acknowledgement case — a reply claimed as such is told not to dispatch back unless the sender
+explicitly set `expectReply: true` on that reply. `expectReply` is the single criterion shared by
+the prompt and the watchdog (both call `expectsReply`): a dispatch waits when `replyMode === "report"`;
+a reply kind (`开工确认`/`进度汇报`/`结果汇报`) does not wait unless `expectReply === true`. When a
+reply expects an answer, the receiver keeps its `answering` marker so the answer can claim it via
+`answers`. Claiming is the load-bearing part: an
+acknowledgement the peer sends first (a short body opening with 「已收到」) no longer consumes the one-shot claim, so the
+real result still carries its `answers` id, and a body already claimed as a reply skips the
+content gates (`minTaskChars`, greeting) — a two-character result like `17` is still delivered.
+
+`answers` alone is **not reliable across turns**. On 2026-12-13 a peer acknowledged a dispatch
+(carrying `answers`), then sent two progress updates and the result **without** it. Each one
+arrived with an empty `answers`, matched no claim, and was therefore treated as a brand-new task:
+the prompt was rewrapped ("send an acknowledgement first"), the sending session got a spurious
+wake, and the watchdog kept measuring from the acknowledgement — so a finished task still looked
+unanswered. Hence the explicit `kind` field plus a third claim path (`continuationClaim` in
+`lib/approval.js`): a message whose `kind` is one of `开工确认` / `进度汇报` / `结果汇报` is claimed as a
+continuation of the **most recent** same-machine, same-thread dispatch still awaiting a result
+(`!resultAt`, within `replyWindowMs`). A task `kind` is never a reply kind, which is what keeps this
+path narrow — and it also fixed the mirror-image bug found on 2026-12-14: a session that dispatched
+a second task before answering the first had its dispatch stamped with the first task's `answers`,
+so that dispatch could never be claimed and produced a false watchdog reminder.
+
+`replyMode` is **wording, not an enforcement mechanism**: the peer's agent can still ignore it.
+On 2026-12-12 a dispatch to a second machine was accepted, worked on, and then simply never
+reported back — the only way to notice was to go read `mesh_tasks` by hand. So the sender also
+runs a watchdog: an outbound dispatch with no answer is reported **into the sending agent's own
+session** after `watchdogTimeoutMs` (default 5 min), once per phase, with `mesh_tasks` and the
+peer's `GET /mesh/v1/tasks` named as the next step.
+
+Two phases, because "no answer at all" and "an acknowledgement but no result" are different
+failures. The template tells the peer to send `已收到，预计 X 分钟` first, so a watchdog watching
+only the claim timestamp would never fire in the **common** case (ack arrived, result lost):
+
+| Phase | Meaning | Clock starts at |
+|---|---|---|
+| `no-reply` | nothing came back, not even a start acknowledgement | dispatch time |
+| `result-missing` | the peer acknowledged, but no result ever arrived | the acknowledgement |
+
+The acknowledgement is also the place where the peer states an estimate ("预计 15 分钟"). That
+number is parsed and stored as `ackEtaMs`, and the threshold becomes `max(watchdogTimeoutMs,
+ackEtaMs)`: a task the peer honestly said would take 15 minutes must not be reported as overdue at
+minute 5, or the watchdog becomes a new source of false alarms — worse than none, because it teaches
+people to ignore it. Estimates above 12 h are ignored (they would effectively disable the watchdog),
+and an estimate shorter than the threshold does not shrink it either. The nudge text names the
+promise it is measuring against.
+
+Long tasks then break the ack clock: a 20-minute job that reports progress every 5 minutes is
+healthy, but a watchdog measuring from the acknowledgement fires at minute 5. So the template
+asks the peer to declare each reply in `kind` — `进度汇报` for an interim update, `结果汇报` for the
+final answer, `开工确认` for the first short acknowledgement. The sender stores the progress
+timestamp in `progressAt` and measures silence from the later of the acknowledgement and the last
+progress. A reply that declares nothing is read as the result **unless it opens like a start
+acknowledgement** — declaring progress is opt-in, never inferred. That asymmetry is deliberate: the
+start acknowledgement is appended to *every* dispatch, so "anything after an ack counts as
+progress" would make a peer that never declares anything produce a false "the result never came"
+reminder after **every finished task** — which trains the reader to ignore the watchdog, and a
+watchdog people ignore is worse than none. The cost of the opt-in rule is that a peer which never
+declares progress can still lose its watchdog at the first progress report of a long task; it fails
+toward silence, not toward noise.
+`kind` is a plain field, so a peer on an older build that never sends one keeps its previous
+behaviour exactly: its first reply ends the watchdog, as it did before this existed. The one gap
+left is a peer that reports progress **and then** forgets the final `结果汇报` — the reminder still
+fires, and its text tells the receiver to ignore it if the result already arrived.
+
+Each phase nudges once (`watchdogPhase` in `tasks.json`), so a restart does not re-fire the same
+warning. Dispatches older than 24 h, dispatches that never left (`ok: false`), `replyMode`
+`ack` dispatches, and reply-kind messages without `expectReply: true` are not nudged at all —
+`expectsReply` decides, so the prompt and the watchdog never disagree. The nudge
+is injected as a **local user message**, not as a mesh task: wrapping it in the task template
+would make the agent think the peer had dispatched again.
+
+Since 0.5.25 the sender also **asks the peer before it complains** (`watchdogProbeMs`, default
+60 s, `0` disables). When a dispatch reaches its threshold the watchdog calls
+`GET /mesh/v1/tasks?ids=<id>` on the peer, and the peer answers **at that instant**, computing
+`agentStatus` from the live agent (`running` / `idle` / `missing`) rather than storing a heartbeat.
+There is deliberately no heartbeat and no timer on the receiving side: DSH exposes no "last
+activity" timestamp, so a stored heartbeat could only prove the plugin process is alive — not
+whether its agent is working, which is the question that actually matters. What the nudge says
+then depends on the answer:
+
+| Probe answer | What the nudge says |
+|---|---|
+| `running` | an informational "it is still working" (once per dispatch, `watchdogPhase: alive`), and **no** overdue warning — being slow is not the same as being stuck |
+| `idle` | "its session is idle and it never sent a result" — only after **two consecutive** probes, so "just finished, result still in flight" is not misread as a stall |
+| `missing` | its session is gone (restart, reaped) — the work is probably lost |
+| the peer already has `resultAt` | "the peer says it finished, the result never reached you" — the most certain diagnosis available |
+| unreachable / no record | the ordinary local verdict, plus one line saying the peer could not be asked; never escalated to "offline" on its own |
+
+The probe is throttled per dispatch (`probeAt` and the cached answer live in `tasks.json`), and a
+peer on an older build simply ignores `?ids=`, returning its last 50 inbound records for the sender
+to search. An `alive` notice does not consume the overdue warning: if the peer later goes idle
+without sending a result, the next phase still fires.
+
+## Kill switch (one-click shutdown)
+
+Three scopes, available as the **一键关闭** pills on the home overview card, as the
+detailed **连接 → 一键关闭** section of the Mesh panel, and as the `mesh_switch` tool
+(`POST /mesh/api/switch` with `{scope, off}`):
+
+| Scope | Effect |
+|---|---|
+| `all` | LAN and internet both off: no multicast, no subnet scan, no inbound tasks, all tailnet sidecars stopped |
+| `lan` | Stops multicast announcements, subnet scan and keepalive pings; the peer HTTP port is rebound from `0.0.0.0` to `127.0.0.1` so nothing on the LAN can connect. Internet channels keep working |
+| `internet` | Stops every tailnet sidecar. Channel config and auth keys are kept and resume on reopen |
+
+- **Immediate, and it survives a restart.** The desired state lives in
+  `<profile>/mesh/state.json` under `shutdown` (`{lan, internet, at, by}`, `true` = off),
+  not in the plugin config. `enabled: false` in config is a different thing: it removes
+  the plugin at load time, including the panel, so it cannot be undone from the UI.
+- The Mesh panel and `/mesh/api/*` stay available while everything is off — otherwise
+  "one-click off" would lock you out of turning it back on.
+- `/mesh/api/state` reports `switch.lan|internet.{off, active, bind, port, note}`:
+  `off` is the requested state, `active` the real one. A failed rebind shows up as a
+  non-empty `note` instead of silently looking closed.
+- While closed, outbound dispatch, `mesh_scan`, and the peer HTTP API (including
+  `/mesh/v1/health`) answer with an explicit "closed" error (HTTP 503/409), never with
+  a generic "unreachable" — "no answer" must not be mistaken for "not there".
+
+## Tailnet stalls are reported, not hidden
+
+A sidecar that cannot reach the control plane keeps retrying, and `srv.Up()` never
+returns. Rather than showing "starting" forever, the host marks the channel as
+**启动受阻** (`node.stalled`, `node.stalledReason`, `node.stalledHint`) once
+`TSNET_STALL_MS` (75 s) passes with no tailnet address and no auth URL, taking the
+reason from the sidecar's own `health(warnable=login-state)` / `Received error`
+diagnostics. The panel shows the reason plus an actionable hint and turns the
+button into 重试连接; `switch.internet.stalled` and a `note` carry the same fact to
+the kill-switch section. Most common cause on a machine with a local proxy: the
+sidecar dials raw TCP/UDP, so an "HTTP clients only" proxy setting does not cover
+it (`register request: … context deadline exceeded`).
+
+## Remote panel and SSH terminal
+
+Two per-peer entry points in the Mesh panel (device page and the device card on
+the home board, enabled while the peer is online):
+
+| Entry | What it does | Requires |
+|---|---|---|
+| **访问 Web** | Opens the peer's DSH Web GUI inside the panel | Peer runs a web profile; the URL + token come from `GET /mesh/v1/web-url` on demand |
+| **SSH** | In-app interactive shell (PTY, ring buffer, resize) | sshd on the peer (default port 22) |
+
+- Remote web has two modes: by default it opens the peer's current engine; if that
+  machine also runs a second engine (the desktop app with the history), set
+  `desktopWebPort` there and `<peer>:<port>/mesh/web/...` is forwarded to it. Auth is
+  completed server-side, so the launch token never appears in the URL bar.
+- SSH key auto-deploy: first connection uses username + password; on success the
+  plugin generates an RSA key (PKCS#1 PEM — ssh2 cannot read Node's ed25519 export),
+  appends the public key to the peer's `authorized_keys` idempotently, then proves it
+  with a fresh private-key-only connection. A different username falls back to password.
+- The SSH panel needs the optional `ssh2` module, which is **not** installed by the
+  plugin (see Install). Missing it is reported as "SSH 终端需要额外的 ssh2 模块…" and
+  nothing else degrades; `ssh-host.js` loads it lazily so the plugin always mounts.
+- The private key and credentials live under the profile's mesh directory (mode 0600);
+  they are never broadcast and never included in the peer card.
+
+### Viewing a peer whose GUI only listens on loopback
+
+A DSH Web GUI usually binds `127.0.0.1` — and DSH Desktop hardcodes that
+(`desktopWebServerHost()` ignores `networkExposure`), so a profile patch cannot
+change it. In that case `GET /mesh/v1/web-url` also returns a `tunnel` object and
+the panel reaches the peer through the **already-open mesh port** instead:
+
+```
+viewer  ->  <peer>:<mesh port>/mesh/peer-web/<original path>   (header: x-dsh-peer-web)
+peer    ->  127.0.0.1:<its own GUI port>                        (Host/Origin rewritten,
+                                                                 session cookie signed here)
+```
+
+- No certificate, no extra listener, no second profile: forwarding happens inside the
+  peer process, so a loopback-only GUI (including DSH Desktop) can be viewed.
+- The ticket is **minted by the viewed machine** (`HMAC` with its own mesh secret),
+  lives 12 hours, is never persisted, and is only handed out by the authenticated
+  `/mesh/v1/web-url`. Changing the pairing code invalidates it immediately.
+- Security policy is the **same as every other mesh route**: the one-click LAN/internet
+  kill switch answers 503; with `requirePairing` on, every tunnel request must carry the
+  shared secret (`x-dsh-mesh-token`, attached by the viewer's proxy). Neither the ticket
+  nor that secret is forwarded to the upstream GUI.
+- Transport is plaintext HTTP — the same level as the mesh port itself. Use a pairing
+  code (or an SSH/tunnel wrapper) on untrusted networks.
+- Both ends must run a version that knows the tunnel: an older peer never reports one,
+  so the panel falls back to the loopback URL and fails with `ECONNREFUSED`.
+
+## Configuration
+
+Override by id in the profile's `cordis.patch.yml`:
+
+```yaml
+- id: mesh
+  config:
+    requirePairing: true
+```
+
+**`config:` is replaced wholesale, not merged** (dsh's patch layer does `target[key] = value`). To add one key you must restate the keys you want to keep, or the others fall back to schema defaults.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `enabled` | boolean | `true` | |
+| `machineName` | string | `""` | Human-readable name; empty = ask/derive from hostname |
+| `port` | natural | `45917` | HTTP peer port |
+| `announceIntervalMs` | natural | `5000` | Multicast heartbeat period |
+| `peerTtlMs` | natural | `20000` | Peer marked offline after this silence |
+| `requestTimeoutMs` | natural | `20000` | Per-request timeout |
+| `useMulticast` | boolean | `true` | |
+| `scanOnStart` | boolean | `true` | |
+| `scanIntervalMs` | natural | `60000` | |
+| `scanConcurrency` | natural | `64` | |
+| `scanTimeoutMs` | natural | `800` | |
+| `pingIntervalMs` | natural | `10000` | LAN health probe period |
+| `tsnetProbeIntervalMs` | natural | `60000` | Tailnet health probe period |
+| `requirePairing` | boolean | `false` | **Default off: the peer API accepts unauthenticated task POSTs.** Setting it `true` here pins pairing on; otherwise the Mesh panel's pairing switch (persisted in `state.json`) decides |
+| `agentPreset` | string | `"standard"` | Agent preset for auto-created sessions |
+| `permissionPreset` | string | `"workspace-write"` | Permission preset for auto-created sessions |
+| `workspaceRoot` | string | `""` | |
+| `tsnetChannels` | array | `[]` | Multi-tailnet channels: `{id, label, authKey, controlUrl, hostname, enabled}`. A non-empty list pins the channel set (UI read-only) and wins over the legacy single-channel fields. `id` is the stable sidecar directory / tailnet device identity — always give it explicitly when hand-editing; renaming `label` alone derives a new id and therefore registers a new device |
+| `tsnetEnabled` | boolean | `false` | Legacy single-channel switch; only used when `tsnetChannels` is empty |
+| `tsnetAuthKey` | string | `""` | Legacy single channel. Tailscale auth key; must be reusable |
+| `tsnetControlUrl` | string | `""` | Legacy single channel |
+| `tsnetHostname` | string | `""` | Legacy single channel. The plugin prefixes `dsh-`; do not include it yourself |
+| `tsnetPermissionPreset` | string | `""` | Empty = same as `permissionPreset` |
+| `maxWakesPerThread` | natural | `30` | Per-thread wake cap per window |
+| `threadWindowMs` | natural | `3600000` | Window for the cap above |
+| `threadCooldownMs` | natural | `5000` | Cooldown between session-creating wakes |
+| `minTaskChars` | natural | `8` | Bodies shorter than this are not woken (inbox only). A body already claimed as a reply bypasses this gate. |
+| `replyWindowMs` | natural | `1800000` | How long an **undeclared** dispatch (older peer, no `replyDeclared`) stays claimable as the target of a reply. Declared peers never use this fallback. |
+| `watchdogTimeoutMs` | natural | `300000` | How long a dispatch that `expectsReply` may stay unanswered before the watchdog reports it into the **sending** agent's session (once per phase; `0` disables). Measured from dispatch time when nothing came back, and from the latest of the start acknowledgement and the last `进度汇报` reply once the peer has reported anything. If the ack promised an estimate (「预计 15 分钟」) the larger of the two wins. |
+| `watchdogProbeMs` | natural | `60000` | How often (at most) the watchdog may ask the peer "are you still working?" while a dispatch is past its threshold. `0` disables the probe and falls back to judging from the local ledger alone. |
+
+## Tailnet setup (the only step that needs an external account)
+
+Cross-network links require a free Tailscale account and an auth key. Create one at
+<https://console.tailscale.com/admin/settings/keys> — that URL redirects to sign-up
+if you are not signed in yet. The key **must be Reusable**; single-use keys fail
+with `invalid key` on the next start. If device approval is enabled in the tailnet,
+tick Pre-approved as well.
+
+Add a channel in the Mesh panel (name + key, optionally a Headscale control URL), or
+set `tsnetChannels` in config. Keys pasted in the UI are stored in
+`~/.dsh/mesh/state.json` (mode 0600) and never need re-entry. The plugin's UI links to
+the key page directly; do not tell users to hunt for it.
+
+One machine can join several tailnets at once. Each channel gets its own sidecar and
+its own state directory; the mesh device identity stays the same, so peers see one
+machine with several tailnet endpoints. Endpoint health is tracked per channel: one
+tailnet going down neither takes the device offline nor affects the other channels.
+Outbound dispatch tries LAN first, then each tailnet channel in order.
+
+## Network and security facts
+
+- Ports: TCP `45917` (peer HTTP), UDP `45892` (multicast group `239.255.42.99`).
+- Discovery is intentionally public: any host on the same L2 network can see the machine and its self-reported card.
+- A task from any machine that can reach the port wakes an agent and runs, with no prompt. The per-machine first-contact approval gate (`needs-approval` + `POST /mesh/api/approval`) is **debug-only**, not a config key: start the host with `DSH_MESH_REQUIRE_APPROVAL=1` to test it. Pairing is the supported gate.
+- With `requirePairing: false` (the default) there is still no cryptographic authentication of the sender: the trust decision is per-machine, made by the owner, not by a shared secret. On untrusted networks turn on the pairing switch in the Mesh panel (immediate, no restart) or set `requirePairing: true`, and make both machines share one secret. The token travels in a plain HTTP header — it guards against stray devices, not against a network sniffer.
+- The shared secret is stored in `<profile>/mesh/state.json` (mode 0600) alongside `machineName`, the persisted `instanceIds`, `requirePairing` and the tsnet auth key. It is never included in the multicast card. The file is written atomically (tmp + rename) with `state.json.bak` kept; if both the file and its backup are unreadable, the corrupt copy is preserved as `state.json.corrupt-*` and pairing **fails closed** instead of silently turning off.
+- Persistent identity is a UUID per profile; the OS machine fingerprint is used only to reclaim a reinstalled device (same name, or the old record already offline). Two live instances on one physical machine are kept separate.
+- Sidecar binaries are verified against sha256 checksums pinned in `lib/tsnet/checksums.js` — deliberately not fetched from the same release, so a hostile mirror cannot swap both.
+
+## Requirements
+
+- A dsh host that can load cordis plugins with a client half (DSH Desktop, or `dsh web` + a profile).
+- Node >= 20 for development. Peer `@deepseek-ai/*` packages are provided by the host and are not bundled.
+- No Go toolchain and no Tailscale client are required by end users.
+- No build toolchain or compiler is required to install: the package has no runtime
+  dependencies and runs no install scripts. The SSH terminal additionally wants the
+  optional `ssh2` module (user-installed; see Install).
+
+## Development
+
+```bash
+npm run check            # version consistency + TDZ scan + syntax + loadability
+npm test                 # = check + regression suites (~310 assertions, network-free)
+npm run selftest:caps    # capability collection: sanitising, GPU parsing, retries, claim rules
+npm run selftest:client  # client bundle rendering without a browser
+npm run selftest:prompt  # task prompt generation
+npm run build:sidecar    # rebuild the Go tsnet sidecar (cross-platform)
+```
+
+`AGENTS.md` in the repository root carries the operating guide for coding agents: hard constraints, known traps, and file map. Read it before changing this project.
+
+## Documentation map
+
+- `AGENTS.md` — agent operating guide, constraints, traps (English)
+- `README.en.md` — short English quickstart (English)
+- `README.md` — user-facing entry (Chinese): what it gives you, 5-minute start, safety, FAQ
+- `docs/DESIGN-NOTES.md` — the old long-form README: multicast/scan/firewall details, tsnet, identity, full config table, security model, limits, development
+- `DESIGN.md` — design rationale, trade-offs and post-mortems (Chinese)
+- `ROADMAP.md` — the single roadmap: seven directions x versions, gates, metrics, risks (Chinese)
+- `docs/roadmap/` — per-direction sub-roadmaps: `route.md` `security.md` `protocol.md` `adapter.md` `trace.md` `ui.md` `play.md` (Chinese)
+- `docs/GROWTH.md` — positioning, competition, community and release cadence (Chinese)
+- `docs/EVIDENCE.md` — where every number in the roadmap comes from (Chinese)
+- `docs/DECISIONS.md` — historical decision log (Chinese)
+- `PROTOCOL-COMPARISON.md` — comparison against A2A / MCP / ACP and peers (Chinese)
+- `docs/PLUGIN-SPEC.md` — external spec: requirements, ports, host capability levels
+- `docs/design/` — design and implementation records:
+  - `Placement设计.md` — placement design and implementation record (Chinese)
+  - `设备身份与多通道设计.md` — identity and multi-channel design (Chinese)
+  - `同机多Agent设计.md` — one node per machine, multiple agents attached (Chinese)
+  - `任务追踪设计.md` — layered task accounting design (Chinese)
+- `docs/index.html` — user-facing showcase, Chinese (GitHub Pages)
+- `docs/demo.html` — 60-second animated walkthrough (schematic; connects to nothing)
+
+## Contact
+
+geekstartup@163.com · https://github.com/peng456/dsh-plugin-mesh/issues · npm: `dsh-plugin-mesh`

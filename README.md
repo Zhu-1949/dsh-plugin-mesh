@@ -169,7 +169,7 @@ npm run check
 npm test
 ```
 
-有问题或想提需求：<https://github.com/peng456/dsh-plugin-mesh/issues> · 邮箱 `geekstartup@163.com`
+有问题或想提需求：<https://github.com/Zhu-1949/dsh-plugin-mesh/issues>
 
 ---
 

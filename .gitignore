@@ -1,6 +1,7 @@
+node_modules/
 .mesh-sync/
 __pycache__/
 *.pyc
 .DS_Store
-node_modules/
-*.bak-*
+*.log
+dist/

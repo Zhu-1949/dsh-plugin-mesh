@@ -111,8 +111,9 @@ lib/prompt.js         task prompt text generation (pure, unit-tested)
 lib/watchdog.js       unanswered-dispatch detection: two-phase clocks, nudge text, ack-ETA parsing, `classifyRemote` for the peer probe (pure, unit-tested)
 lib/at-mention.js     chat-window `@machine` parsing + rewritten prompt (pure, unit-tested)
 lib/switch.js         one-click shutdown resolver (pure, unit-tested): state.json `shutdown`
-lib/update.js         version comparison + npm registry lookup (pure + injectable fetch, unit-tested)
-lib/upgrade.js        one-click upgrade: sha512 verify, tar extract, loadability gate, atomic swap (unit-tested)
+lib/update.js         version comparison + self-hosted manifest lookup (version.json, pure + injectable fetch, unit-tested)
+lib/upgrade.js        one-click upgrade: manifest -> tarball (mirror retry) -> sha512 verify, tar extract,
+                      loadability gate, atomic swap (unit-tested)
 lib/tsnet/            sidecar download/verify, per-channel process manager, tailnet HTTP bridge,
                       channel-list resolution (channels.js, pure and unit-tested)
 client/client.js      renderer: sidebar icon + Mesh panel, hand-written bundle
@@ -177,8 +178,8 @@ One probe per dispatch per `watchdogProbeMs` (default 60 s, `0` disables), cache
 | Reply routing | `npm run selftest:reply` | real `mesh_run`/HTTP roundtrip into the live session, host-dispatched dedupe, `ip:port` target, conflicting-origin refusal, uncertain delivery keeps the late-reply route, wake cap + `newSession`, human and agent replies both delivered, same-thread rounds 1..3 stay tasks, a dispatch sent from a replying session keeps `answers` empty, expectReply roundtrip and answering marker (13) |
 | Ack visibility | `npm run selftest:ack` | a claimed acknowledgement is still delivered (regression: `bypassGates` was reused by the first-ack gate), a repeat ack does not re-wake, a claimed `进度汇报` wakes too, an unclaimed ack keeps the old path, `17` survives the length gate, first acknowledgements use the same header (no special footer), explicit reply requests retain their address and respect wake caps (10) |
 | Kill switch | `npm run selftest:switch` | shutdown merge rules: `off` defaults to true, `all` closes both scopes, strict booleans only (15) |
-| Update check | `npm run selftest:update` | version compare/prerelease, registry fallback, "failure is not up-to-date" (22) |
-| One-click upgrade | `npm run selftest:upgrade` | integrity, tar paths, change classification, atomic swap/rollback (30) |
+| Update check | `npm run selftest:update` | version compare/prerelease, manifest multi-source (newest wins when a CDN lags), "failure is not up-to-date" |
+| One-click upgrade | `npm run selftest:upgrade` | manifest fields, mirror retry, integrity, tar paths, change classification, atomic swap/rollback |
 | Missing `ssh2` | `npm run selftest:sshdep` | SSH must say "ssh2 not installed" (with a fix command), never "peer rejected our key" |
 
 `lib/_selftest-newsession.mjs` is a manual end-to-end check that needs a dev host
@@ -190,29 +191,24 @@ private multicast group so it cannot pollute a real LAN.
 
 ## 6. Releasing
 
-**Normal path: merge to `main` and stop touching it.** `.github/workflows/release.yml`
-tests, decides the version from the commit message, bumps `package.json` +
-`lib/index.js`, publishes to npm with provenance, tags `plugin-v<version>`, and
-creates the GitHub release with the source tarball. Docs-only commits
-(`docs:`/`chore:`/`ci:`/`test:`/`style:`/`build:`) deliberately do **not** release.
-
-```bash
-npm run release:plan            # what would the pipeline do? (no network, no writes)
-npm run release:plan -- --since HEAD~5 --npm-latest 0.3.33
-npm run release:plan -- --bump patch --apply   # bump locally instead of by hand
-```
-
-If you must release from this machine (offline, or the pipeline is broken):
+This is a **secondary-development fork** with its own release channel. The update
+check and the one-click upgrade only ever read `Zhu-1949/dsh-plugin-mesh`, never npm:
+`version.json` at the repo root is the single source of truth, and the tarball is a
+release asset of the matching `plugin-v<version>` tag.
 
 ```bash
 npm run check && npm test
-./scripts/release-plugin.sh --publish   # tarball -> GitHub release -> LAN mirror
-npm publish                           # npm; publishConfig pins the public registry
+GH_TOKEN=... npm run release:self     # pack -> version.json -> commit/tag/push -> release + assets
+GH_TOKEN=... node scripts/publish-self.mjs --dry-run   # only pack + print the manifest
 ```
 
-Then upgrade other machines with the command printed by `release-plugin.sh`.
-If the dsh host is on this machine, `scripts/restart-dsh.sh --install [delay]`
-restarts it from launchd so the restart survives killing the app.
+The script refuses to publish when `package.json` and the `VERSION` constant in
+`lib/index.js` disagree, and it packs the **npm form** (top-level `package/`), which
+is what `extractTarball(..., { stripComponents: 1 })` expects. Never bump the version
+by hand in only one place; the two must agree or the update check reports a drift.
+
+Upstream keeps its own npm pipeline; the old `scripts/release-plugin.sh` and
+`scripts/release-plan.mjs` still describe it but are not the path used here.
 
 Notes:
 - **Never hand-edit the version.** Two places must agree (`package.json` and the
@@ -244,4 +240,4 @@ Notes:
 
 ## 8. Contact
 
-geekstartup@163.com · https://github.com/peng456/dsh-plugin-mesh/issues
+https://github.com/Zhu-1949/dsh-plugin-mesh/issues（反馈只走 Issue；二改版不再暴露原作者邮箱）

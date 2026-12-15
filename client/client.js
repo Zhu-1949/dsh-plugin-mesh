@@ -37,11 +37,10 @@ window.__ModuleLoader__.load({
     const TS_KEYS_URL = "https://console.tailscale.com/admin/settings/keys";
     const TRANSFER_KEY = "mesh.transfers.v1";
     const TRANSFER_LIMIT = 50;
-    // 更新与反馈都指向同一个 GitHub 仓库；邮件是 GitHub 不通时的退路
-    //（作者机器上 git-over-https 到 github.com 常被重置，见 AGENTS.md）。
-    const RELEASE_REPO = "peng456/dsh-plugin-mesh";
+    // 更新与反馈都指向自己的发布仓库（二改版）：检查更新读它根目录的
+    // version.json 清单，一键升级下它的 release 资产，与上游 npm 完全解耦。
+    const RELEASE_REPO = "Zhu-1949/dsh-plugin-mesh";
     const NEW_ISSUE_URL = `https://github.com/${RELEASE_REPO}/issues/new`;
-    const FEEDBACK_MAIL = "geekstartup@163.com";
     let pluginCtx = null;
 
     const HOME_PREF_KEY = "mesh.home.v1";
@@ -7213,7 +7212,7 @@ window.__ModuleLoader__.load({
           href: feedbackIssueUrl(state),
           target: "_blank",
           rel: "noreferrer",
-          title: `在 GitHub 提 Issue（打不开可以邮件 ${FEEDBACK_MAIL}）`,
+          title: "在 GitHub 提 Issue（已预填版本与诊断信息）",
         },
         "问题反馈",
       );
@@ -7552,12 +7551,15 @@ window.__ModuleLoader__.load({
     }
 
     function HomeMetaLinks({ state, push }) {
-      // MESH_NO_UPDATE_UI_V1：本机是二改版（本地补丁优先于上游），不再渲染
-      // 「检查更新 / 新版本 vX」入口 —— 一键升级会用上游包覆盖本地补丁。
-      // 组件本身仍导出，避免其它引用点报错；服务端 /mesh/api/update 与
-      // /mesh/api/upgrade 也已同步禁用，构成 UI + 接口双保险。
-      void push;
-      return h("div", { className: "mesh-home-meta" }, h(FeedbackLink, { state }));
+      // 这里的「检查更新」连的是**自己的**发布仓库（Zhu-1949/dsh-plugin-mesh），
+      // 不是上游 npm：二改版发自己的 release 资产，其它设备点检查更新拿到的
+      // 就是这份包，不会再被上游包把本地补丁整体覆盖。
+      return h(
+        "div",
+        { className: "mesh-home-meta" },
+        h(UpdateLink, { push }),
+        h(FeedbackLink, { state }),
+      );
     }
 
     // ─────────────────────── 主页 · 派发任务 ───────────────────────
@@ -8203,7 +8205,7 @@ window.__ModuleLoader__.load({
                   h(
                     "a",
                     {
-                      href: "https://github.com/peng456/dsh-plugin-mesh",
+                      href: `https://github.com/${RELEASE_REPO}`,
                       target: "_blank",
                       rel: "noreferrer",
                       className: "mesh-star-link",
@@ -8218,7 +8220,7 @@ window.__ModuleLoader__.load({
                         textOverflow: "ellipsis",
                       },
                     },
-                    "peng456/dsh-plugin-mesh",
+                    RELEASE_REPO,
                   ),
                 ),
             editing
