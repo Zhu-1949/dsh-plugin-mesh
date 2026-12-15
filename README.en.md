@@ -141,11 +141,6 @@ MIT licensed. Not affiliated with DeepSeek.
 
 ## Origin and acknowledgements
 
-**This plugin is not my original work.** It is a private, personal derivative of [`dsh-plugin-mesh`](https://github.com/peng456/dsh-plugin-mesh) by [**peng456**](https://github.com/peng456), based on upstream `plugin-v0.5.25` (commit `f0986ad`).
+The original developer of this plugin is [**peng456**](https://github.com/peng456); upstream repository: [`dsh-plugin-mesh`](https://github.com/peng456/dsh-plugin-mesh).
 
-- Almost all code, documentation and design come from the original author — **the credit is his**. This copy only carries a few local modifications (unified `expectReply` criterion, unified inbound header, two-phase watchdog, rollback-proof deployment).
-- This repository is **private and for personal use only**; it is not distributed, and it does not speak for upstream. Upstream issues and e-mail are not support channels for this copy.
-- Upstream is MIT: see [`LICENSE`](./LICENSE); the `Copyright (c) 2026 peng456` line is kept verbatim.
-- Full provenance, the modification list and thanks are in [`NOTICE.md`](./NOTICE.md).
-
-Thank you, peng456 — and thanks to [OMDSH](https://omdsh.dev/) for sponsoring upstream.
+This repository is a derivative of his `plugin-v0.5.25`, kept for personal use. Thank you, peng456.
