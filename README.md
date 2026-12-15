@@ -184,3 +184,15 @@ npm test
 ---
 
 MIT · 与 DeepSeek 官方无隶属关系
+---
+
+## 来源与致谢
+
+**这个插件不是我原创的。** 它是 [**peng456**](https://github.com/peng456) 的 [`dsh-plugin-mesh`](https://github.com/peng456/dsh-plugin-mesh) 的个人二次开发副本，基线为上游 `plugin-v0.5.25`（commit `f0986ad`）。
+
+- 代码、文档与设计几乎全部来自原作者，**功劳归他**；本副本只做了少量本地定制（统一 `expectReply` 判据、统一入站头部、看门狗两阶段兜底、防回滚部署等）。
+- 本仓库**私有、仅供本人使用**，不对外分发，也不代表上游立场；上游的 issue 与邮箱不是本副本的支持渠道。
+- 上游是 MIT：见 [`LICENSE`](./LICENSE)，版权行 `Copyright (c) 2026 peng456` 原样保留。
+- 完整的出处、定制清单与致谢见 [`NOTICE.md`](./NOTICE.md)。
+
+谢谢 peng456，也谢谢赞助上游的 [OMDSH](https://omdsh.dev/)。
