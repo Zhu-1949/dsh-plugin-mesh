@@ -6,7 +6,7 @@
   "license": "MIT",
   "author": "Zhu-1949 (https://github.com/Zhu-1949)",
   "contributors": [
-    "peng456 (https://github.com/peng456) —— 原作者，本包为其 v0.5.25 的二次开发"  
+    "peng456 (https://github.com/peng456) —— 原作者，本包为其 v0.5.25 的二次开发"
   ],
   "keywords": [
     "dsh",
@@ -82,13 +82,10 @@
     "build:sidecar": "bash scripts/build-sidecar.sh",
     "verify:mirror": "node scripts/verify-lan-mirror.mjs",
     "release:plan": "node scripts/release-plan.mjs",
-    "release-plugin": "bash scripts/release-plugin.sh",
     "release:self": "node scripts/publish-self.mjs",
     "check:loadable": "node scripts/check-loadable.mjs --allow-missing-runtime-dep",
     "check:install": "node scripts/check-install-safe.mjs",
     "check:deploy": "node scripts/check-loadable.mjs",
-    "check:scope": "python3 tools/scopecheck.py lib/index.js",
-    "prepublishOnly": "npm test && node scripts/check-tarball.mjs",
     "check:docs": "node scripts/sync-llms.mjs",
     "selftest:pairing": "node lib/_selftest-pairing.mjs",
     "selftest:switch": "node lib/_selftest-switch.mjs",
@@ -103,10 +100,6 @@
     "selftest:state": "node lib/_selftest-state.mjs",
     "selftest:answering": "node lib/_selftest-answering-thread.mjs",
     "selftest:decls": "node scripts/check-decls.mjs"
-  },
-  "publishConfig": {
-    "registry": "https://registry.npmjs.org/",
-    "access": "public"
   },
   "peerDependencies": {
     "@deepseek-ai/schemastery": "*",

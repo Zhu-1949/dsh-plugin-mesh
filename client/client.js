@@ -3175,7 +3175,7 @@ window.__ModuleLoader__.load({
       const stage = phase === "done" ? 2 : phase === "running" ? 1 : phase === "queued" ? 0 : -1;
       const stepClass = (i) => cls("mesh-demo-step", stage === i && "is-active", stage > i && "is-done");
       const dot = (i) => (stage === i ? h("span", { className: "mesh-demo-spin" }) : stage > i ? "✓" : "");
-      const install = "dsh plugin add dsh-plugin-mesh";
+      const install = "dsh plugin --profile web add github:Zhu-1949/dsh-plugin-mesh";
 
       return h(
         "div",

@@ -39,23 +39,19 @@ npm run check                     # fast, always run this first
 npm test                          # full suite, ~90 s, network-free
 ```
 
-To run a real isolated host (two instances can discover each other on one machine):
+To run a real isolated host (two instances can discover each other on one machine),
+install the plugin into a throwaway profile and start that profile as a separate host:
 
 ```bash
-MACHINE=meshdev PORT=45918 ./dev-setup.sh meshtest /tmp/dsh-mesh-dev
-DSH_HOME=/tmp/dsh-mesh-dev ELECTRON_RUN_AS_NODE=1 \
-  "/Applications/DSH Desktop.app/Contents/MacOS/DSH Desktop" \
-  dev-boot.mjs --profile meshtest --port 8877 --no-open
+DSH_HOME=/tmp/dsh-mesh-dev dsh plugin --profile meshtest add github:Zhu-1949/dsh-plugin-mesh#plugin-v0.6.0
+DSH_HOME=/tmp/dsh-mesh-dev dsh --profile meshtest web --port 8877 --no-open
 ```
 
-`dev-setup.sh` copies the plugin into the profile's `node_modules`; a **symlink
-will not work** — dsh's profile package resolver rejects packages whose realpath
+The old `dev-setup.sh`/`dev-boot.mjs` helpers from upstream are **not shipped in this
+fork**; `install.sh --profile meshtest --home /tmp/dsh-mesh-dev --local` does the same copy by
+hand if `dsh plugin add` is unavailable. Either way the copy is a real directory — a **symlink
+will not work**: dsh's profile package resolver rejects packages whose realpath
 is outside `<profile>/node_modules`.
-
-`dev-boot.mjs` exists because `desktop-cli.js` only installs the profile package
-resolver inside `app.asar`; this installation is unpacked, so the resolver has to
-be installed manually.
-
 The dev host's web server is **not** behind DSH Desktop's request gate, so
 `/mesh/api/*` can be driven with curl there — production cannot (it returns 403
 unless the request carries the renderer token).
@@ -119,7 +115,7 @@ lib/tsnet/            sidecar download/verify, per-channel process manager, tail
 client/client.js      renderer: sidebar icon + Mesh panel, hand-written bundle
 sidecar/              Go: tsnet node + control HTTP API + port forwarding
 scripts/              build/release/verify/push/submit tooling
-docs/                 GitHub Pages showcase site
+docs/                 llms.txt only (the GitHub Pages showcase lives in upstream, not here)
 ```
 
 Key data flow for an inbound task: `POST /mesh/v1/task` → `handleInboundTask` →
@@ -214,8 +210,8 @@ commits and `scripts/push-tag-via-api.py` replays the annotated tag. Both rebuil
 objects and **assert the SHA matches the local one**, so the remote history can never
 fork from the local one; both take the token from `GH_TOKEN`/`GITHUB_TOKEN`.
 
-Upstream keeps its own npm pipeline; the old `scripts/release-plugin.sh` and
-`scripts/release-plan.mjs` still describe it but are not the path used here.
+Upstream keeps its own npm pipeline; its `release-plugin.sh` / `publish-assets.py` /
+`submit-to-awesome.py` scripts were removed from this fork. This fork never publishes to npm.
 
 Notes:
 - **Never hand-edit the version.** Two places must agree (`package.json` and the
@@ -225,12 +221,11 @@ Notes:
   (`scripts/_selftest-release-plan.mjs`). Change the rule *and* the test together.
 - `scripts/check-tarball.mjs` validates the **published artifact**, not the source
   tree, because `files` in `package.json` decides what users actually get.
-- npm's "staged publishing" makes a new version appear in metadata before its
-  tarball is downloadable. Do not declare success until the tarball returns 200 —
-  the workflow already polls for this; if you publish by hand, poll manually.
+- After `npm run release:self`, confirm the new release asset URL returns 200 before
+declaring success (no CI polls for you in this fork).
 - Keep `llms.txt` and `docs/llms.txt` identical: `npm run check` verifies it.
-- Anything non-obvious about the pipeline (state machine, retries, rollback,
-  branch-protection caveat) belongs in `docs/RELEASE.md`, not in this file.
+- Anything non-obvious about the pipeline (retries, rollback, API-push fallback)
+  belongs in `scripts/publish-self.mjs` / `AGENTS.md` above; this fork has no `docs/RELEASE.md`.
 
 ## 7. Things that will waste your time if you do not know them
 

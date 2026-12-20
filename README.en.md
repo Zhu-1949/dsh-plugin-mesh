@@ -37,11 +37,16 @@ client.
 ## Install
 
 ```bash
-dsh plugin add dsh-plugin-mesh                 # 'desktop' profile: in DSH Desktop's own terminal
-dsh plugin --profile web add dsh-plugin-mesh   # other profiles: a normal terminal works
+# other profiles: a normal terminal works
+dsh plugin --profile web add github:Zhu-1949/dsh-plugin-mesh#plugin-v0.6.0
+# 'desktop' profile: in DSH Desktop's own terminal
+dsh plugin --profile desktop add github:Zhu-1949/dsh-plugin-mesh#plugin-v0.6.0
 ```
 
-From source: `git clone https://github.com/peng456/dsh-plugin-mesh && cd dsh-plugin-mesh && ./install.sh`
+This fork is **not published to npm** (the `dsh-plugin-mesh` package on npm is peng456's upstream
+release, not this fork). Install the fork with the github spec above, or from source:
+`git clone https://github.com/Zhu-1949/dsh-plugin-mesh && cd dsh-plugin-mesh && ./install.sh`.
+The `#plugin-v0.6.0` suffix pins the version; drop it to follow the default branch.
 
 **Restart the dsh host afterwards** — plugins load at startup. You should then see a
 **Mesh** entry in the sidebar.
@@ -120,9 +125,9 @@ The full key list with defaults is in [`llms.txt`](llms.txt#configuration).
 | Full documentation (Chinese) | [README.md](README.md) |
 | Machine-oriented facts / config table | [llms.txt](llms.txt) |
 | Guide for coding agents | [AGENTS.md](AGENTS.md) |
-| Showcase page (Chinese) | https://peng456.github.io/dsh-plugin-mesh/ |
-| Issues | https://github.com/peng456/dsh-plugin-mesh/issues |
-| Contact | geekstartup@163.com |
+| Showcase page (Chinese, upstream) | https://peng456.github.io/dsh-plugin-mesh/ |
+| Issues | https://github.com/Zhu-1949/dsh-plugin-mesh/issues |
+| Contact | https://github.com/Zhu-1949/dsh-plugin-mesh/issues |
 
 ---
 

@@ -2,19 +2,23 @@
 
 > DSH Mesh is a plugin for DeepSeek Harness (dsh) that discovers other dsh instances on the local network over UDP multicast or port scan, shows each peer's self-reported capabilities in a sidebar panel, and dispatches tasks between machines in both directions — over the LAN, or over an automatically downloaded userspace Tailscale (tsnet) sidecar when machines are not on the same network.
 
-Canonical package: `dsh-plugin-mesh` (npm, MIT).
-Repository: https://github.com/peng456/dsh-plugin-mesh
-Showcase: https://peng456.github.io/dsh-plugin-mesh/
+Package name: `dsh-plugin-mesh` (MIT). This fork is **not published to npm** — the npm package of that name is peng456's upstream release.
+Repository (this fork): https://github.com/Zhu-1949/dsh-plugin-mesh
+Upstream: https://github.com/peng456/dsh-plugin-mesh (showcase: https://peng456.github.io/dsh-plugin-mesh/)
 Primary documentation language is Chinese; this file is the English, machine-oriented entry point.
 
 ## Install
 
 ```bash
-dsh plugin add dsh-plugin-mesh                 # 'desktop' profile: must run in DSH Desktop's own terminal
-dsh plugin --profile web add dsh-plugin-mesh   # any other profile: a normal terminal is fine
+# any non-desktop profile: a normal terminal is fine
+dsh plugin --profile web add github:Zhu-1949/dsh-plugin-mesh#plugin-v0.6.0
+# 'desktop' profile: must run in DSH Desktop's own terminal
+dsh plugin --profile desktop add github:Zhu-1949/dsh-plugin-mesh#plugin-v0.6.0
 ```
 
-From source instead: `git clone https://github.com/peng456/dsh-plugin-mesh && cd dsh-plugin-mesh && ./install.sh`
+Do **not** run `dsh plugin add dsh-plugin-mesh`: that resolves the npm package, which is peng456's upstream release, not this fork. The `#plugin-v0.6.0` suffix pins the version; drop it to follow the default branch.
+
+From source instead: `git clone https://github.com/Zhu-1949/dsh-plugin-mesh && cd dsh-plugin-mesh && ./install.sh` — the script tries the `dsh plugin add` github spec first and falls back to copying the package into the profile while writing both `dependencies` and `dsh.profile.bundles`.
 
 `dsh plugin --profile desktop ...` is rejected from a normal terminal by dsh itself (bin.js:29 — the desktop profile is managed exclusively by the Electron application). Use the app's built-in terminal, or `install.sh`.
 
@@ -40,10 +44,10 @@ Verify after restart: `GET http://127.0.0.1:45917/mesh/v1/health` returns JSON c
 - Reports a structured `osInfo` card entry (host) and a `systems[]` array: host first, then environments such as WSL distros on Windows (`kind: "wsl"`, Linux `platform`, distro name/version). Older peers only send `os`, and the UI falls back to parsing it; purely display data, at most 4 systems.
 - On Windows, probes runtimes inside **running** WSL distros (`wsl.exe -d <name> -e sh -lc …`) and reports them as `capabilities.wsl[]`; stopped distros are never started just to probe. Host and WSL runtimes are displayed separately.
 - Home-page header exposes two compact text links (no cards): **问题反馈** opens a prefilled GitHub issue, and **检查更新** calls `GET /mesh/api/update`. This fork has its **own release channel**: the route reads `version.json` from `Zhu-1949/dsh-plugin-mesh` (raw.githubusercontent.com, then the `https://ghfast.top/` mirror, then cdn.jsdelivr.net; 5 s per source, 30 min host-side cache). All three sources are queried and the **highest** version wins — a CDN can still serve a stale copy, so stopping at the first reply would report "已是最新" right after a release. The install then fetches the matching `plugin-v<version>` release asset (direct first, then mirror prefixes) and verifies it against the manifest sha512/sha256. A failed check returns `{ok:false,error,failures[]}` and is shown as "检查失败" — never as "已是最新".
-- One-click install: the inline "新版本 vX" link calls `POST /mesh/api/upgrade` (same-origin loopback only). It downloads the npm tarball for that version, verifies `dist.integrity` (sha512), extracts to a sibling staging dir, runs a real `import()` loadability check, backs up the old directory (`.mesh-upgrade-backup-*`, last 3 kept) and atomically swaps. Any failure keeps the old version and returns the failing stage. The result classifies the change: `restartRequired` only when `lib/` changed (plus version-only bumps), `reloadRequired` when only `client/` changed.
+- One-click install: the inline "新版本 vX" link calls `POST /mesh/api/upgrade` (same-origin loopback only). It downloads the `plugin-v<version>` release tarball named in `version.json` (asset `dsh-plugin-mesh-<version>.tar.gz`), verifies its sha512/sha256 against that manifest, extracts to a sibling staging dir, runs a real `import()` loadability check, backs up the old directory (`.mesh-upgrade-backup-*`, last 3 kept) and atomically swaps. Any failure keeps the old version and returns the failing stage. The result classifies the change: `restartRequired` only when `lib/` changed (plus version-only bumps), `reloadRequired` when only `client/` changed.
 - A successful install writes `upgrade.json` under the mesh state dir; until the process restarts, `GET /mesh/api/update` reports `pendingUpgrade` so the UI offers **重启生效** (`POST /mesh/api/upgrade/restart`) or **重载界面** instead of installing again (`POST /mesh/api/upgrade/reload` uses DSH Desktop's built-in `desktopSettingsController.reloadRenderer()`, the same action as Settings → Developer options → Reload interface; other hosts fall back to a page reload). On DSH Desktop the restart goes through the host's own `desktopSettingsController.restart()` (native confirm + ordered relaunch); plain `dsh web`/headless falls back to dshmarket's self-restart (`POST /dsh-market/api/v1/restart`) when that plugin is installed and not under a detected systemd supervisor. When neither entry exists the response is `mode:"manual"` with an explicit reason — it never pretends a restart happened.
-- The prefilled feedback issue carries the same diagnostics text as the diagnostics section; `buildDiagnostics()` deliberately excludes secrets (pairing code, tsnet auth key). The author's email (`geekstartup@163.com`) is the fallback when GitHub is unreachable.
-- **First-contact approval (default on).** An inbound task from a machine that is not in `state.json`'s `approvedPeers` is stored with `status: "needs-approval"` and answered with **HTTP 202** `{ok:true,pendingApproval:true}`; no agent session is created. The owner allows or denies it in the panel (`POST /mesh/api/approval` `{id,action:"allow"|"deny"}`); allowing adds the peer to `approvedPeers` and immediately runs the stored task. `POST /mesh/api/approval/revoke` `{machine}` removes trust. Replies bypass the gate — otherwise the result would never come back: a reply declares `answers: <task id>` naming one of this machine's outbound dispatch ids; for peers that do not declare it, a task whose `thread` matches an unclaimed outbound dispatch to the same machine (within `replyWindowMs`, default 30 min) still counts. Every dispatch from this version also declares `replyDeclared: true`; a receiver that sees the declaration never falls back to thread guessing — a declared task with an empty `answers` is a new task, never a reply. The thread fallback stays only for older peers that send no declaration, so mixed versions keep working. With `requirePairing` on (or the pairing switch enabled) the gate is skipped: pairing is the stronger trust gesture.
+- The prefilled feedback issue carries the same diagnostics text as the diagnostics section; `buildDiagnostics()` deliberately excludes secrets (pairing code, tsnet auth key). If GitHub is unreachable the issue cannot be prefilled and the failure is reported as-is (the upstream author's mailto fallback is not used by this fork).
+- **First-contact approval (debug-only, default off).** Enabled only by starting the host with `DSH_MESH_REQUIRE_APPROVAL=1` (see the security facts below); the supported gate is pairing. When enabled, an inbound task from a machine that is not in `state.json`'s `approvedPeers` is stored with `status: "needs-approval"` and answered with **HTTP 202** `{ok:true,pendingApproval:true}`; no agent session is created. The owner allows or denies it in the panel (`POST /mesh/api/approval` `{id,action:"allow"|"deny"}`); allowing adds the peer to `approvedPeers` and immediately runs the stored task. `POST /mesh/api/approval/revoke` `{machine}` removes trust. Replies bypass the gate — otherwise the result would never come back: a reply declares `answers: <task id>` naming one of this machine's outbound dispatch ids; for peers that do not declare it, a task whose `thread` matches an unclaimed outbound dispatch to the same machine (within `replyWindowMs`, default 30 min) still counts. Every dispatch from this version also declares `replyDeclared: true`; a receiver that sees the declaration never falls back to thread guessing — a declared task with an empty `answers` is a new task, never a reply. The thread fallback stays only for older peers that send no declaration, so mixed versions keep working. With `requirePairing` on (or the pairing switch enabled) the gate is skipped: pairing is the stronger trust gesture.
 - `GET /mesh/api/demo` returns a read-only snapshot of this machine (platform, CPU, memory, load, uptime, a few runtimes) used by the panel's single-machine demo. It contains no secrets and changes no state.
 - `/mesh/api/state` additionally exposes `approvals[]` (pending first-contact tasks, only present when the debug gate below is on) and `approvedPeers[]` (`{machine,address,at}`).
 
@@ -387,26 +391,17 @@ npm run build:sidecar    # rebuild the Go tsnet sidecar (cross-platform)
 
 ## Documentation map
 
-- `AGENTS.md` — agent operating guide, constraints, traps (English)
-- `README.en.md` — short English quickstart (English)
-- `README.md` — user-facing entry (Chinese): what it gives you, 5-minute start, safety, FAQ
-- `docs/DESIGN-NOTES.md` — the old long-form README: multicast/scan/firewall details, tsnet, identity, full config table, security model, limits, development
-- `DESIGN.md` — design rationale, trade-offs and post-mortems (Chinese)
-- `ROADMAP.md` — the single roadmap: seven directions x versions, gates, metrics, risks (Chinese)
-- `docs/roadmap/` — per-direction sub-roadmaps: `route.md` `security.md` `protocol.md` `adapter.md` `trace.md` `ui.md` `play.md` (Chinese)
-- `docs/GROWTH.md` — positioning, competition, community and release cadence (Chinese)
-- `docs/EVIDENCE.md` — where every number in the roadmap comes from (Chinese)
-- `docs/DECISIONS.md` — historical decision log (Chinese)
-- `PROTOCOL-COMPARISON.md` — comparison against A2A / MCP / ACP and peers (Chinese)
-- `docs/PLUGIN-SPEC.md` — external spec: requirements, ports, host capability levels
-- `docs/design/` — design and implementation records:
-  - `Placement设计.md` — placement design and implementation record (Chinese)
-  - `设备身份与多通道设计.md` — identity and multi-channel design (Chinese)
-  - `同机多Agent设计.md` — one node per machine, multiple agents attached (Chinese)
-  - `任务追踪设计.md` — layered task accounting design (Chinese)
-- `docs/index.html` — user-facing showcase, Chinese (GitHub Pages)
-- `docs/demo.html` — 60-second animated walkthrough (schematic; connects to nothing)
+This fork ships: `README.md` (Chinese), `README.en.md`, `AGENTS.md`, this `llms.txt` (`docs/llms.txt` is a byte-identical copy kept in sync by `npm run check`).
+
+Everything below lives in the **upstream** repository (https://github.com/peng456/dsh-plugin-mesh) and is not mirrored here — follow the links there:
+
+- `ROADMAP.md` — roadmap: seven directions x versions, gates, metrics, risks
+- `docs/roadmap/` — per-direction sub-roadmaps
+- `docs/DESIGN-NOTES.md` — old long-form README: multicast/scan/firewall, tsnet, identity, config table
+- `DESIGN.md`, `docs/DECISIONS.md`, `docs/GROWTH.md`, `docs/EVIDENCE.md`, `PROTOCOL-COMPARISON.md`, `docs/PLUGIN-SPEC.md`
+- `docs/design/` — design and implementation records
+- `docs/index.html`, `docs/demo.html` — showcase and 60-second demo
 
 ## Contact
 
-geekstartup@163.com · https://github.com/peng456/dsh-plugin-mesh/issues · npm: `dsh-plugin-mesh`
+https://github.com/Zhu-1949/dsh-plugin-mesh/issues

@@ -4,7 +4,7 @@
 
 两台（或几台）装了 DSH 的电脑各自装上它，打开 Mesh 就能互相看见 —— 不用配对码、不用填 IP、不用装 Tailscale 客户端。点一台机器，写下要它做什么，派过去；它会在那边开一个会话去做。你不用盯着。
 
-> 🎬 **60 秒看它怎么工作**：<https://peng456.github.io/dsh-plugin-mesh/demo.html>
+> 🎬 **60 秒看它怎么工作**（上游演示页，非本二改版）：<https://peng456.github.io/dsh-plugin-mesh/demo.html>
 > （示意动画，不连接任何机器；真实的"派发 → 在跑 → 结果回来"就是那个样子。）
 >
 > **没有第二台电脑？** 装好后打开 Mesh 侧栏 → 点「看演示」，在一台机器上就能看完整个闭环。
@@ -53,8 +53,15 @@ A 的 agent 把任务交给 B 的 agent；B 自己决定怎么做、用什么命
 **第 1 步 · 每台机器装一次**
 
 ```bash
-dsh plugin add dsh-plugin-mesh
+# 其它 profile：普通终端
+dsh plugin --profile web add github:Zhu-1949/dsh-plugin-mesh#plugin-v0.6.0
+# desktop：DSH Desktop 自带终端
+dsh plugin --profile desktop add github:Zhu-1949/dsh-plugin-mesh#plugin-v0.6.0
 ```
+
+> 本二改版**没有发到 npm**：npm 上的 `dsh-plugin-mesh` 是原作者 peng456 的版本，不是这里。
+> 装二改版请用上面的 github spec，或克隆本仓库后跑 `./install.sh`。
+> 后缀 `#plugin-v0.6.0` 用来固定版本；省略则跟随默认分支。
 
 - `desktop` profile 要在 **DSH Desktop 自带的终端**里跑（普通终端会被 dsh 拒绝）；
 - 其它 profile 用普通终端即可；
@@ -120,6 +127,8 @@ macOS（Intel / Apple Silicon）· Windows · Linux · Android（Termux）· WSL
 
 ## 路线图：往哪走（每个方向都会演化）
 
+> 本节与下面的设计文档都在**上游仓库** peng456/dsh-plugin-mesh 里，本二改版未同步，链接指向上游仅作方向参考。
+
 七个方向各自迭代 v1/v2/v3，**版本号是能力增量，不是时间，也不跨方向对齐**。
 方向之间没有全局顺序，只有**闸门** —— 多数方向的下一版都等 R-v1（事件层）先到位，其余可以并行。
 
@@ -154,13 +163,14 @@ macOS（Intel / Apple Silicon）· Windows · Linux · Android（Termux）· WSL
 | 设计取舍、组播/防火墙/tsnet 细节、配置项全表、排障 | [`docs/DESIGN-NOTES.md`](https://github.com/peng456/dsh-plugin-mesh/blob/main/docs/DESIGN-NOTES.md) |
 | 设计与实施记录（任务追踪 / 同机多 agent / 身份与通道 / 放置） | [`docs/design/`](https://github.com/peng456/dsh-plugin-mesh/tree/main/docs/design) |
 | 改这个仓库前的硬约束与坑 | [`AGENTS.md`](AGENTS.md) |
-| 参与开发、发版流程 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| 参与开发、发版流程 | [`CONTRIBUTING.md`](https://github.com/peng456/dsh-plugin-mesh/blob/main/CONTRIBUTING.md) |
 
 ---
 
 ## 参与开发
 
-合并进 `main` 会自动测试、发 npm 包和 GitHub Release，你不需要碰版本号。
+本二改版没有 CI，也不发 npm：维护者在本地跑完测试后用 `npm run release:self`
+把新版本发到本仓库的 GitHub Release（自建更新通道，见 `AGENTS.md` §6）。
 本地先跑：
 
 ```bash
