@@ -5978,6 +5978,23 @@ window.__ModuleLoader__.load({
       const [draftKey, setDraftKey] = react.useState("");
       const [draftControl, setDraftControl] = react.useState("");
 
+      // 「系统代理」表单：初值来自 state.tsnet.systemProxy（后端绝不回传密码）。
+      const spSaved = (tsnet && tsnet.systemProxy) || {};
+      const [spEnabled, setSpEnabled] = react.useState(spSaved.enabled === true);
+      const [spProtocol, setSpProtocol] = react.useState(spSaved.protocol || "http");
+      const [spHost, setSpHost] = react.useState(spSaved.host || "");
+      const [spPort, setSpPort] = react.useState(spSaved.port ? String(spSaved.port) : "");
+      const [spUsername, setSpUsername] = react.useState(spSaved.username || "");
+      const [spPassword, setSpPassword] = react.useState("");
+      const spSavedKey = [spSaved.enabled, spSaved.protocol, spSaved.host, spSaved.port, spSaved.username, spSaved.hasPassword].join("|");
+      react.useEffect(() => {
+        setSpEnabled(spSaved.enabled === true);
+        setSpProtocol(spSaved.protocol || "http");
+        setSpHost(spSaved.host || "");
+        setSpPort(spSaved.port ? String(spSaved.port) : "");
+        setSpUsername(spSaved.username || "");
+      }, [spSavedKey]);
+
       if (!tsnet) {
         return h("p", { className: "mesh-p" }, "当前主机版本还没有跨网络组网能力。升级插件后会出现在这里。");
       }
@@ -6071,6 +6088,25 @@ window.__ModuleLoader__.load({
       const updateEnabled = async (ch, enabled) => {
         const next = payloadOf(channels).map((c) => (c.id === ch.id ? { ...c, enabled } : c));
         await run("/tsnet/config", { channels: next }, enabled ? "通道已启用" : "通道已停用");
+      };
+
+      // 保存「系统代理」：密码输入框留空 = 保留已保存的密码（不覆盖）。
+      const saveSystemProxy = async () => {
+        const port = Number(spPort);
+        if (spEnabled) {
+          if (!spHost.trim()) { setError("启用系统代理需要填写代理 IP / 主机名。"); return; }
+          if (!Number.isInteger(port) || port < 1 || port > 65535) { setError("端口必须是 1–65535 的整数。"); return; }
+        }
+        const payload = { enabled: spEnabled, protocol: spProtocol, host: spHost.trim(), port: spPort.trim() === "" ? 0 : port, username: spUsername.trim() };
+        if (spPassword) payload.password = spPassword;
+        const r = await run("/tsnet/system-proxy", payload, spEnabled ? "系统代理已启用" : "系统代理已关闭");
+        if (r && r.ok) setSpPassword("");
+      };
+
+      const clearSystemProxyPassword = async () => {
+        const port = Number(spPort);
+        const r = await run("/tsnet/system-proxy", { enabled: spEnabled, protocol: spProtocol, host: spHost.trim(), port: spPort.trim() === "" ? 0 : port, username: spUsername.trim(), clearPassword: true }, "已清除保存的代理密码");
+        if (r && r.ok) setSpPassword("");
       };
 
       return h(
@@ -6299,6 +6335,61 @@ window.__ModuleLoader__.load({
                 ),
               )
             : null,
+        ),
+        h(
+          Fold,
+          { title: "系统代理", right: spSaved.enabled ? `已启用 · ${spSaved.host || "?"}:${spSaved.port || "?"}` : "未启用" },
+          h(
+            "div",
+            { className: "mesh-note" },
+            h(Icon, { name: "globe", size: 13 }),
+            h("span", null, "所有 tailnet 通道的 sidecar 都通过这个代理连接控制服务器。只作用于本机，账号和密码选填。"),
+          ),
+          h(
+            "div",
+            { className: "mesh-actions-row", style: { alignItems: "center" } },
+            h(Switch, { checked: spEnabled, onChange: setSpEnabled, label: "启用系统代理" }),
+            h("span", null, spEnabled ? "已启用" : "未启用"),
+          ),
+          h(
+            Field,
+            { label: "代理协议" },
+            h(
+              "select",
+              { className: "mesh-input", value: spProtocol, onChange: (e) => setSpProtocol(e.target.value) },
+              h("option", { value: "http" }, "HTTP"),
+              h("option", { value: "https" }, "HTTPS"),
+              h("option", { value: "socks5" }, "SOCKS5"),
+            ),
+          ),
+          h(
+            Field,
+            { label: "代理 IP / 主机名" },
+            h("input", { className: "mesh-input", value: spHost, placeholder: "192.168.1.250", onChange: (e) => setSpHost(e.target.value) }),
+          ),
+          h(
+            Field,
+            { label: "端口" },
+            h("input", { className: "mesh-input", type: "number", min: 1, max: 65535, value: spPort, placeholder: "7897", onChange: (e) => setSpPort(e.target.value) }),
+          ),
+          h(
+            Field,
+            { label: "账号（可选）" },
+            h("input", { className: "mesh-input", autoComplete: "off", value: spUsername, onChange: (e) => setSpUsername(e.target.value) }),
+          ),
+          h(
+            Field,
+            { label: "密码（可选）", hint: spSaved.hasPassword ? "已保存密码；留空表示不改，填新值可覆盖。" : "没有密码就留空。" },
+            h("input", { className: "mesh-input", type: "password", autoComplete: "off", value: spPassword, placeholder: spSaved.hasPassword ? "已保存（不会显示内容）" : "", onChange: (e) => setSpPassword(e.target.value) }),
+          ),
+          h(
+            "div",
+            { className: "mesh-actions-row" },
+            h(Button, { variant: "primary", loading: busy === "/tsnet/system-proxy", disabled: !!busy, onClick: saveSystemProxy }, "保存系统代理"),
+            spSaved.hasPassword
+              ? h(ConfirmButton, { label: "清除已保存密码", confirmLabel: "确认清除？", disabled: !!busy, onConfirm: clearSystemProxyPassword })
+              : null,
+          ),
         ),
         error ? h("div", { className: "mesh-sheet-error" }, error) : null,
       );
