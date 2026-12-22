@@ -3,11 +3,11 @@
   "name": "dsh-plugin-mesh",
   "version": "0.6.1",
   "tag": "plugin-v0.6.1",
-  "publishedAt": "2026-12-22T04:42:46.555Z",
+  "publishedAt": "2026-12-22T04:47:12.206Z",
   "asset": "dsh-plugin-mesh-0.6.1.tar.gz",
-  "size": 622539,
-  "sha256": "9db941f8b5671c50b2dbdc8c171625ca5838c4efa88d6721a3a5e2b472bbe4fd",
-  "integrity": "sha512-RTTczur7VL7bHw7zGmIiv5MVNsvp53TcvyEsqfAOGZWl81cqaEyXV2nCVrsOa7tQLvCzhRIRySMp0DV9hSjd/w==",
+  "size": 614086,
+  "sha256": "24a6fd1935a844a4b4f2ca09b91c891e18de7d7ba6393203c6d5641928b0e8ec",
+  "integrity": "sha512-+T5mfWITXqx/gFdSEg/WiljAqeTw99DmMppoe+reS0g6FC/RKMd/FTfbEekJmV3sdOBa/6sUTSohICncQBG/fA==",
   "tarball": "https://github.com/Zhu-1949/dsh-plugin-mesh/releases/download/plugin-v0.6.1/dsh-plugin-mesh-0.6.1.tar.gz",
   "notes": "mesh 二改版 0.6.1（自建更新通道）"
 }
